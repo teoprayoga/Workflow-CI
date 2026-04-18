@@ -1,0 +1,83 @@
+name: CI - Train Wine Quality Model
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      n_estimators:
+        description: 'Number of estimators for Random Forest'
+        required: false
+        default: '100'
+      reason:
+        description: 'Reason for triggering the workflow'
+        required: false
+        default: 'Manual trigger'
+
+jobs:
+  train:
+    name: Train & Evaluate Model
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout repository ──
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # ── 2. Setup Python environment ──
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.7'
+          cache: 'pip'
+
+      # ── 3. Install dependencies ──
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install mlflow==2.19.0 scikit-learn pandas numpy matplotlib seaborn
+
+      # ── 4. Run MLflow Project ──
+      - name: Train model using MLflow Project
+        working-directory: MLProject
+        env:
+          MLFLOW_TRACKING_URI: ./mlruns
+        run: |
+          python modelling.py
+
+      # ── 5. Save model artifacts to GitHub ──
+      - name: Upload model artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-quality-model-artifacts
+          path: |
+            MLProject/mlruns/
+            MLProject/confusion_matrix.png
+            MLProject/feature_importance.png
+          retention-days: 30
+
+      # ── 6. Display training results ──
+      - name: Show training summary
+        working-directory: MLProject
+        run: |
+          echo "=== Training Summary ==="
+          python -c "
+          import os, glob
+          mlruns_path = 'mlruns'
+          experiments = os.listdir(mlruns_path)
+          for exp in experiments:
+              exp_path = os.path.join(mlruns_path, exp)
+              if os.path.isdir(exp_path) and exp != '0':
+                  for run in os.listdir(exp_path):
+                      run_path = os.path.join(exp_path, run)
+                      if os.path.isdir(run_path):
+                          metrics_path = os.path.join(run_path, 'metrics')
+                          if os.path.exists(metrics_path):
+                              print(f'Run ID: {run}')
+                              for metric_file in os.listdir(metrics_path):
+                                  with open(os.path.join(metrics_path, metric_file)) as f:
+                                      val = f.read().split()[1]
+                                  print(f'  {metric_file}: {float(val):.4f}')
+          "
+          echo "========================"
